@@ -1,0 +1,248 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Akun pengguna terautentikasi (guru/admin atau siswa).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["teacher", "student"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "role", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Profil siswa Kelas V beserta kode siswa unik dan ringkasan skor kuis.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorizedUids": { "type": "array" },
+        "studentCode": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^EP-[A-Z0-9]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "normalizedName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "bestScore": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "quizCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authUid", "authorizedUids", "studentCode", "name", "normalizedName", "className", "bestScore", "averageScore", "totalScore", "quizCount", "createdAt", "updatedAt"]
+    },
+    "Material": {
+      "title": "Material",
+      "description": "Materi pembelajaran Pendidikan Pancasila Kelas V SD.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 20000 },
+        "chapter": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "bookPage": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "content", "chapter", "status", "order", "createdAt", "updatedAt"]
+    },
+    "Book": {
+      "title": "Book",
+      "description": "Buku PDF Pendidikan Pancasila Kelas V untuk pembaca buku siswa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 500 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "fileUrl": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "totalPages": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "fileName", "fileUrl", "totalPages", "isActive", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Butir soal pilihan ganda untuk kuis Pendidikan Pancasila.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "question": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "optionA": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "optionB": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "optionC": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "optionD": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "correctOption": { "type": "string", "enum": ["A", "B", "C", "D"] },
+        "points": { "type": "number" },
+        "order": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "difficulty": { "type": "string", "enum": ["mudah", "sedang", "sulit"] },
+        "chapter": { "type": "string", "maxLength": 80 },
+        "explanation": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "quizId", "question", "optionA", "optionB", "optionC", "optionD", "correctOption", "points", "order", "isPublished", "createdAt", "updatedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Konfigurasi kuis Pendidikan Pancasila Kelas V.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 600 },
+        "questionIds": { "type": "array" },
+        "questionCount": { "type": "number" },
+        "pointsPerQuestion": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "difficulty": { "type": "string", "enum": ["semua", "mudah", "sedang", "sulit"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "questionIds", "questionCount", "pointsPerQuestion", "maxScore", "isActive", "createdAt", "updatedAt"]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Hasil pengerjaan kuis siswa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "quizId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "quizTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "score": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "wrongCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "percentage": { "type": "number" },
+        "answers": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "authUid", "studentName", "className", "quizId", "quizTitle", "score", "correctCount", "wrongCount", "totalQuestions", "percentage", "answers", "createdAt"]
+    },
+    "Reflection": {
+      "title": "Reflection",
+      "description": "Catatan refleksi belajar siswa setelah mengikuti pembelajaran.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "content": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "authUid", "studentName", "className", "topic", "content", "createdAt"]
+    },
+    "ReadingProgress": {
+      "title": "ReadingProgress",
+      "description": "Progres membaca buku PDF dan daftar materi yang telah diselesaikan siswa.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastPage": { "type": "number" },
+        "totalPages": { "type": "number" },
+        "completedMaterialIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "authUid", "bookId", "lastPage", "totalPages", "completedMaterialIds", "updatedAt"]
+    },
+    "StudentCode": {
+      "title": "StudentCode",
+      "description": "Pemetaan kode siswa unik ke studentId dan authUid aktif untuk masuk lintas perangkat tanpa duplikasi.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^EP-[A-Z0-9]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "studentId", "authUid", "createdAt", "updatedAt"]
+    },
+    "LeaderboardRecord": {
+      "title": "LeaderboardRecord",
+      "description": "Ringkasan papan peringkat publik siswa Kelas V tanpa data autentikasi atau kode rahasia.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "bestScore": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "quizCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "className", "bestScore", "averageScore", "totalScore", "quizCount", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Menyimpan data akun guru/admin atau referensi user auth."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Menyimpan profil siswa Kelas V beserta kode unik, authUid, dan statistik nilai."
+    },
+    "/student_codes/{code}": {
+      "schema": { "$ref": "#/entities/StudentCode" },
+      "description": "Pemetaan kode siswa unik untuk mengenali siswa yang sama di perangkat berbeda."
+    },
+    "/leaderboard/{studentId}": {
+      "schema": { "$ref": "#/entities/LeaderboardRecord" },
+      "description": "Data papan peringkat siswa Kelas V tanpa PII sensitif atau kode rahasia."
+    },
+    "/materials/{materialId}": {
+      "schema": { "$ref": "#/entities/Material" },
+      "description": "Menyimpan materi Pendidikan Pancasila Kelas V."
+    },
+    "/books/{bookId}": {
+      "schema": { "$ref": "#/entities/Book" },
+      "description": "Menyimpan buku PDF Pendidikan Pancasila Kelas V."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Menyimpan bank soal pilihan ganda Pendidikan Pancasila."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Menyimpan daftar kuis dan konfigurasi poin."
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/QuizResult" },
+      "description": "Menyimpan seluruh riwayat pengerjaan kuis siswa."
+    },
+    "/reflections/{reflectionId}": {
+      "schema": { "$ref": "#/entities/Reflection" },
+      "description": "Menyimpan refleksi belajar yang dikirim siswa."
+    },
+    "/reading_progress/{progressId}": {
+      "schema": { "$ref": "#/entities/ReadingProgress" },
+      "description": "Menyimpan halaman terakhir buku PDF dan materi yang selesai dibaca siswa."
+    }
+  }
+}

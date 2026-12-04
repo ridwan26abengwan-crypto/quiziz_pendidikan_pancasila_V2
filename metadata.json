@@ -1,0 +1,6 @@
+{
+  "name": "EDU PANCASILA",
+  "description": "Platform pembelajaran interaktif Pendidikan Pancasila Kelas V SD dengan materi pembelajaran, pembaca buku PDF, kuis interaktif, papan peringkat, dan dashboard guru.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
