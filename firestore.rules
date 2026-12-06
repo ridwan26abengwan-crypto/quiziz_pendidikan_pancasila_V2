@@ -18,6 +18,10 @@ service cloud.firestore {
       return code is string && code.size() >= 6 && code.size() <= 16 && code.matches('^EP-[A-Z0-9]+$');
     }
 
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 9 && code.size() <= 17 && code.matches('^GURU-[A-Z0-9]{4,12}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -28,6 +32,12 @@ service cloud.firestore {
 
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isNonAnonymousUser() {
+      return isSignedIn()
+        && ('firebase' in request.auth.token)
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
 
     function isVerifiedBootstrapAdmin() {
@@ -63,16 +73,54 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/student_codes/$(code)).data.authUid == request.auth.uid;
     }
 
+    function hasAtomicTeacherInviteClaim(userId, code) {
+      return isNonAnonymousUser()
+        && request.auth.uid == userId
+        && isValidInviteCode(code)
+        && exists(/databases/$(database)/documents/teacher_invites/$(code))
+        && get(/databases/$(database)/documents/teacher_invites/$(code)).data.isActive == true
+        && get(/databases/$(database)/documents/teacher_invites/$(code)).data.usedCount < get(/databases/$(database)/documents/teacher_invites/$(code)).data.maxUses
+        && getAfter(/databases/$(database)/documents/teacher_invites/$(code)).data.usedCount == get(/databases/$(database)/documents/teacher_invites/$(code)).data.usedCount + 1
+        && getAfter(/databases/$(database)/documents/teacher_invites/$(code)).data.lastUsedByUid == request.auth.uid;
+    }
+
     // =========================================================
     // Validation Blueprints
     // =========================================================
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'name', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'inviteCode', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
         && data.role in ['teacher', 'student']
+        && (!('inviteCode' in data) || isValidInviteCode(data.inviteCode))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherInvite(data) {
+      return data.keys().hasAll(['code', 'label', 'createdByUid', 'isActive', 'maxUses', 'usedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'label', 'createdByUid', 'isActive', 'maxUses', 'usedCount', 'lastUsedByUid', 'createdAt', 'updatedAt'])
+        && isValidInviteCode(data.code)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
+        && isValidId(data.createdByUid)
+        && data.isActive is bool
+        && data.maxUses is number && data.maxUses >= 1 && data.maxUses <= 100
+        && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= data.maxUses
+        && (!('lastUsedByUid' in data) || isValidId(data.lastUsedByUid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherRequest(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'status', 'reviewedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -244,17 +292,83 @@ service cloud.firestore {
         && incoming().uid == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isAdmin() || (request.auth.uid == userId && incoming().role == 'student'));
+        && (isAdmin()
+          || (request.auth.uid == userId && incoming().role == 'student')
+          || (incoming().role == 'teacher'
+            && ('inviteCode' in incoming())
+            && hasAtomicTeacherInviteClaim(userId, incoming().inviteCode)));
       allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isAdmin() || (
-          request.auth.uid == userId
-          && incoming().role == existing().role
-          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
-        ));
+        && (isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          )
+          || (
+            incoming().role == 'teacher'
+            && ('inviteCode' in incoming())
+            && hasAtomicTeacherInviteClaim(userId, incoming().inviteCode)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'role', 'inviteCode', 'updatedAt'])
+          ));
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /teacher_invites/{code} {
+      allow get: if isNonAnonymousUser() && isValidInviteCode(code);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidInviteCode(code) && isValidTeacherInvite(incoming())
+        && incoming().code == code
+        && incoming().usedCount == 0
+        && !('lastUsedByUid' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isNonAnonymousUser() && isValidInviteCode(code) && isValidTeacherInvite(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          existing().isActive == true
+          && existing().usedCount < existing().maxUses
+          && incoming().isActive == existing().isActive
+          && incoming().maxUses == existing().maxUses
+          && incoming().label == existing().label
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().usedCount == existing().usedCount + 1
+          && ('lastUsedByUid' in incoming())
+          && incoming().lastUsedByUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'lastUsedByUid', 'updatedAt'])
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher'
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.inviteCode == code
+        ));
+      allow delete: if isAdmin() && isValidInviteCode(code);
+    }
+
+    match /teacher_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (isAdmin() || (isNonAnonymousUser() && request.auth.uid == requestId));
+      allow list: if isAdmin();
+      allow create: if isNonAnonymousUser() && isValidId(requestId) && isValidTeacherRequest(incoming())
+        && requestId == request.auth.uid
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && !('reviewedByUid' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isNonAnonymousUser() && isValidId(requestId) && isValidTeacherRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (
+          request.auth.uid == requestId
+          && incoming().status == 'pending'
+          && existing().status in ['pending', 'rejected']
+          && !('reviewedByUid' in incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'status', 'reviewedByUid', 'updatedAt'])
+        ));
+      allow delete: if isAdmin() && isValidId(requestId);
     }
 
     match /students/{studentId} {

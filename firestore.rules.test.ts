@@ -14,9 +14,11 @@ test('firestore.rules memiliki default deny global safety net di awal', () => {
   assert.match(rulesContent, /match \/\{document=\*\*\} \{\s*allow read, write: if false;\s*\}/);
 });
 
-test('semua 11 koleksi utama memiliki blok match eksplisit', () => {
+test('semua 13 koleksi utama memiliki blok match eksplisit', () => {
   const collections = [
     'users',
+    'teacher_invites',
+    'teacher_requests',
     'students',
     'student_codes',
     'leaderboard',
@@ -41,7 +43,10 @@ test('semua helper validasi entitas dan isValidId tersedia', () => {
   const validators = [
     'isValidId',
     'isValidStudentCode',
+    'isValidInviteCode',
     'isValidUser',
+    'isValidTeacherInvite',
+    'isValidTeacherRequest',
     'isValidStudent',
     'isValidStudentCodeDoc',
     'isValidLeaderboardEntry',
@@ -62,8 +67,11 @@ test('admin bootstrap memeriksa email_verified == true', () => {
   assert.match(rulesContent, /request\.auth\.token\.email_verified == true/);
 });
 
-test('koleksi students dan student_codes terlindungi dari akses sembarangan dan enumerasi kode', () => {
+test('koleksi students, student_codes, teacher_invites, dan teacher_requests terlindungi dari eskalasi hak akses', () => {
   assert.match(rulesContent, /match \/students\/\{studentId\}[\s\S]*allow get:\s*if\s*isSignedIn\(\)/);
   assert.match(rulesContent, /match \/student_codes\/\{code\}[\s\S]*allow list:\s*if\s*isAdmin\(\);/);
+  assert.match(rulesContent, /match \/teacher_invites\/\{code\}[\s\S]*allow list:\s*if\s*isAdmin\(\);/);
+  assert.match(rulesContent, /match \/teacher_requests\/\{requestId\}[\s\S]*allow list:\s*if\s*isAdmin\(\);/);
   assert.match(rulesContent, /incoming\(\)\.studentCode == existing\(\)\.studentCode/);
+  assert.match(rulesContent, /hasAtomicTeacherInviteClaim/);
 });

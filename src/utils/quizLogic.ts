@@ -131,6 +131,39 @@ export function isValidStudentCodeFormat(code: string): boolean {
   return /^EP-[A-Z0-9]{3,13}$/.test(code);
 }
 
+export function generateTeacherInviteCode(length = 6): string {
+  let body = '';
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(length);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < length; i += 1) {
+      body += STUDENT_CODE_ALPHABET[bytes[i] % STUDENT_CODE_ALPHABET.length];
+    }
+  } else {
+    for (let i = 0; i < length; i += 1) {
+      body += STUDENT_CODE_ALPHABET[Math.floor(Math.random() * STUDENT_CODE_ALPHABET.length)];
+    }
+  }
+  return `GURU-${body}`;
+}
+
+export function normalizeTeacherInviteCode(raw: string): string {
+  const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!cleaned) return '';
+  const withoutPrefix = cleaned.startsWith('GURU-')
+    ? cleaned.slice(5)
+    : cleaned.startsWith('GURU') && cleaned.length >= 8
+      ? cleaned.slice(4).replace(/-/g, '')
+      : cleaned.replace(/-/g, '');
+  const alphanumericOnly = withoutPrefix.replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  return alphanumericOnly ? `GURU-${alphanumericOnly}` : '';
+}
+
+export function isValidTeacherInviteCodeFormat(code: string): boolean {
+  return /^GURU-[A-Z0-9]{4,12}$/.test(code);
+}
+
 export function getPredicateFromScore(score: number, maxScore = DEFAULT_MAX_SCORE): string {
   const pct = maxScore > 0 ? (score / maxScore) * 100 : 0;
   if (pct >= 85) return 'Sangat Baik';

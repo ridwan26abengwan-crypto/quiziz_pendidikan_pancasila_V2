@@ -4,12 +4,14 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -46,6 +48,8 @@ import type {
   ReadingProgress,
   Reflection,
   Student,
+  TeacherInvite,
+  TeacherRequest,
   UserProfile,
 } from '../types/edu';
 import type { GeneratedQuestionDraft } from '../utils/textbookQuestionGenerator';
@@ -54,9 +58,12 @@ import {
   computeUpdatedStudentSummary,
   generateDocId,
   generateStudentCode,
+  generateTeacherInviteCode,
   isValidStudentCodeFormat,
+  isValidTeacherInviteCodeFormat,
   normalizeStudentCode,
   normalizeStudentName,
+  normalizeTeacherInviteCode,
   truncateForSchema,
 } from '../utils/quizLogic';
 
@@ -724,60 +731,272 @@ export async function logoutStudent(): Promise<void> {
   }
 }
 
-export async function loginTeacherWithEmail(email: string, password: string): Promise<FirebaseUser> {
+export interface TeacherAuthResult {
+  user: FirebaseUser;
+  status: 'approved' | 'pending';
+  inviteApplied?: boolean;
+  inviteError?: string;
+}
+
+const BOOTSTRAP_ADMIN_EMAIL = 'rdwanwannn@gmail.com';
+
+async function checkTeacherAccessStatus(user: FirebaseUser): Promise<boolean> {
+  if (
+    user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL &&
+    user.emailVerified
+  ) {
+    await ensureBootstrapAdminRecord(user).catch(() => undefined);
+    return true;
+  }
+  const profile = await fetchTeacherProfile(user.uid).catch(() => null);
+  return profile?.role === 'teacher';
+}
+
+async function ensureBootstrapAdminRecord(user: FirebaseUser): Promise<void> {
+  const userRef = doc(db, 'users', user.uid);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) {
+    await setDoc(userRef, {
+      uid: user.uid,
+      name: truncateForSchema(
+        user.displayName || user.email?.split('@')[0] || 'Admin Pendidikan Pancasila',
+        120
+      ),
+      email: truncateForSchema(user.email || '', 160),
+      role: 'teacher',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+}
+
+export async function loginTeacherWithEmail(
+  email: string,
+  password: string
+): Promise<TeacherAuthResult> {
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-  await ensureTeacherUserRecord(cred.user);
-  return cred.user;
+  const approved = await checkTeacherAccessStatus(cred.user);
+  return {
+    user: cred.user,
+    status: approved ? 'approved' : 'pending',
+  };
 }
 
 export async function registerTeacherWithEmail(
   name: string,
   email: string,
-  password: string
-): Promise<FirebaseUser> {
+  password: string,
+  inviteCode?: string
+): Promise<TeacherAuthResult> {
+  const rawName = name.trim();
+  const cleanName = truncateForSchema(
+    rawName.length >= 2 ? rawName : 'Guru Pendidikan Pancasila',
+    120
+  );
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  await ensureTeacherUserRecord(cred.user, name);
-  return cred.user;
+  await updateProfile(cred.user, { displayName: cleanName }).catch(() => undefined);
+
+  // Jika bootstrap admin mendaftar pertama kali
+  if (
+    cred.user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL &&
+    cred.user.emailVerified
+  ) {
+    await ensureBootstrapAdminRecord(cred.user);
+    return { user: cred.user, status: 'approved' };
+  }
+
+  const normalizedInvite = inviteCode ? normalizeTeacherInviteCode(inviteCode) : '';
+  if (normalizedInvite) {
+    try {
+      await activateTeacherWithInviteCode(cred.user, normalizedInvite, cleanName);
+      return { user: cred.user, status: 'approved', inviteApplied: true };
+    } catch (err) {
+      await submitTeacherAccessRequest(cred.user, cleanName).catch(() => undefined);
+      return {
+        user: cred.user,
+        status: 'pending',
+        inviteError:
+          err instanceof Error
+            ? err.message
+            : 'Kode undangan guru tidak valid.',
+      };
+    }
+  }
+
+  await submitTeacherAccessRequest(cred.user, cleanName);
+  return { user: cred.user, status: 'pending' };
 }
 
-export async function loginTeacherWithGoogle(): Promise<FirebaseUser> {
+export async function loginTeacherWithGoogle(
+  inviteCode?: string,
+  customName?: string
+): Promise<TeacherAuthResult> {
   const cred = await signInWithPopup(auth, googleProvider);
-  await ensureTeacherUserRecord(cred.user);
-  return cred.user;
+  const approved = await checkTeacherAccessStatus(cred.user);
+  if (approved) {
+    return { user: cred.user, status: 'approved' };
+  }
+
+  const rawName =
+    customName?.trim() ||
+    cred.user.displayName ||
+    cred.user.email?.split('@')[0] ||
+    '';
+  const cleanName = truncateForSchema(
+    rawName.length >= 2 ? rawName : 'Calon Guru Pendidikan Pancasila',
+    120
+  );
+  const normalizedInvite = inviteCode ? normalizeTeacherInviteCode(inviteCode) : '';
+  if (normalizedInvite) {
+    try {
+      await activateTeacherWithInviteCode(cred.user, normalizedInvite, cleanName);
+      return { user: cred.user, status: 'approved', inviteApplied: true };
+    } catch (err) {
+      await submitTeacherAccessRequest(cred.user, cleanName).catch(() => undefined);
+      return {
+        user: cred.user,
+        status: 'pending',
+        inviteError:
+          err instanceof Error
+            ? err.message
+            : 'Kode undangan guru tidak valid.',
+      };
+    }
+  }
+
+  await submitTeacherAccessRequest(cred.user, cleanName).catch(() => undefined);
+  return {
+    user: cred.user,
+    status: 'pending',
+  };
 }
 
-export async function logoutTeacher(): Promise<void> {
-  await signOut(auth);
-}
-
-async function ensureTeacherUserRecord(user: FirebaseUser, customName?: string): Promise<void> {
-  const userRef = doc(db, 'users', user.uid);
-  try {
-    const snap = await getDoc(userRef);
-    const displayName = truncateForSchema(
-      customName || user.displayName || user.email?.split('@')[0] || 'Guru Pendidikan Pancasila',
-      120
+export async function activateTeacherWithInviteCode(
+  user: FirebaseUser,
+  rawInviteCode: string,
+  customName?: string
+): Promise<void> {
+  const code = normalizeTeacherInviteCode(rawInviteCode);
+  if (!isValidTeacherInviteCodeFormat(code)) {
+    throw new Error(
+      'Format kode undangan guru tidak valid. Gunakan format GURU-XXXXXX dari Admin.'
     );
-    if (!snap.exists()) {
-      await setDoc(userRef, {
+  }
+
+  const inviteRef = doc(db, 'teacher_invites', code);
+  const inviteSnap = await getDoc(inviteRef);
+  if (!inviteSnap.exists()) {
+    throw new Error(
+      'Kode undangan guru tidak ditemukan. Periksa kembali kode atau ajukan persetujuan Admin.'
+    );
+  }
+
+  const invData = inviteSnap.data();
+  if (!invData.isActive) {
+    throw new Error('Kode undangan guru ini sudah dinonaktifkan oleh Admin.');
+  }
+  const usedCount = Number(invData.usedCount || 0);
+  const maxUses = Number(invData.maxUses || 1);
+  if (usedCount >= maxUses) {
+    throw new Error('Kuota pemakaian kode undangan guru ini sudah habis.');
+  }
+
+  const userRef = doc(db, 'users', user.uid);
+  const userSnap = await getDoc(userRef);
+  const displayName = truncateForSchema(
+    customName?.trim() ||
+      user.displayName ||
+      user.email?.split('@')[0] ||
+      'Guru Pendidikan Pancasila',
+    120
+  );
+  const emailVal = truncateForSchema(user.email || 'guru@edupancasila.sch.id', 160);
+
+  const batch = writeBatch(db);
+  if (!userSnap.exists()) {
+    batch.set(userRef, {
+      uid: user.uid,
+      name: displayName,
+      email: emailVal,
+      role: 'teacher',
+      inviteCode: code,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.update(userRef, {
+      name: displayName,
+      email: emailVal,
+      role: 'teacher',
+      inviteCode: code,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(inviteRef, {
+    usedCount: usedCount + 1,
+    lastUsedByUid: user.uid,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `teacher_invites/${code}`);
+  }
+}
+
+export async function submitTeacherAccessRequest(
+  user: FirebaseUser,
+  customName?: string
+): Promise<TeacherRequest> {
+  const reqRef = doc(db, 'teacher_requests', user.uid);
+  const existing = await getDoc(reqRef).catch(() => null);
+  const displayName = truncateForSchema(
+    customName?.trim() ||
+      user.displayName ||
+      user.email?.split('@')[0] ||
+      'Calon Guru Pendidikan Pancasila',
+    120
+  );
+  const emailVal = truncateForSchema(user.email || 'guru@edupancasila.sch.id', 160);
+  const nowIso = new Date().toISOString();
+
+  try {
+    if (!existing || !existing.exists()) {
+      await setDoc(reqRef, {
         uid: user.uid,
         name: displayName,
-        email: truncateForSchema(user.email || '', 160),
-        role: 'teacher',
+        email: emailVal,
+        status: 'pending',
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (existing.data().status !== 'approved') {
+      await updateDoc(reqRef, {
+        name: displayName,
+        email: emailVal,
+        status: 'pending',
+        reviewedByUid: deleteField(),
         updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
-    // Jika pengguna bukan bootstrap admin dan role teacher diblokir oleh rules, beri pesan jelas
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('Missing or insufficient permissions')) {
-      throw new Error(
-        'Akun ini belum terdaftar sebagai Guru/Admin di sistem. Masuk dengan akun admin utama atau minta admin mendaftarkan UID Anda.'
-      );
-    }
-    throw err;
+    handleFirestoreError(err, OperationType.WRITE, `teacher_requests/${user.uid}`);
   }
+
+  return {
+    uid: user.uid,
+    name: displayName,
+    email: emailVal,
+    status: 'pending',
+    createdAt: existing?.exists() ? toIsoString(existing.data().createdAt) : nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function logoutTeacher(): Promise<void> {
+  await signOut(auth);
 }
 
 export async function fetchTeacherProfile(uid: string): Promise<UserProfile | null> {
@@ -789,9 +1008,241 @@ export async function fetchTeacherProfile(uid: string): Promise<UserProfile | nu
     name: d.name,
     email: d.email,
     role: d.role,
+    inviteCode: d.inviteCode,
     createdAt: toIsoString(d.createdAt),
     updatedAt: toIsoString(d.updatedAt),
   };
+}
+
+export function subscribeMyTeacherRequest(
+  uid: string,
+  callback: (req: TeacherRequest | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'teacher_requests', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      const d = snap.data();
+      callback({
+        uid: String(d.uid || snap.id),
+        name: String(d.name || ''),
+        email: String(d.email || ''),
+        status: (d.status as TeacherRequest['status']) || 'pending',
+        reviewedByUid: d.reviewedByUid ? String(d.reviewedByUid) : undefined,
+        createdAt: toIsoString(d.createdAt),
+        updatedAt: toIsoString(d.updatedAt),
+      });
+    },
+    () => callback(null)
+  );
+}
+
+export function subscribeTeacherInvites(
+  callback: (invites: TeacherInvite[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'teacher_invites'), orderBy('createdAt', 'desc')),
+    (snap) => {
+      const list: TeacherInvite[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          code: String(d.code || docSnap.id),
+          label: String(d.label || 'Undangan Guru'),
+          createdByUid: String(d.createdByUid || ''),
+          isActive: Boolean(d.isActive),
+          maxUses: Number(d.maxUses || 1),
+          usedCount: Number(d.usedCount || 0),
+          lastUsedByUid: d.lastUsedByUid ? String(d.lastUsedByUid) : undefined,
+          createdAt: toIsoString(d.createdAt),
+          updatedAt: toIsoString(d.updatedAt),
+        };
+      });
+      callback(list);
+    },
+    (err) => {
+      console.warn('[Firestore] subscribeTeacherInvites:', err.message);
+      callback([]);
+    }
+  );
+}
+
+export function subscribeTeacherRequests(
+  callback: (requests: TeacherRequest[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'teacher_requests'), orderBy('updatedAt', 'desc')),
+    (snap) => {
+      const list: TeacherRequest[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          uid: String(d.uid || docSnap.id),
+          name: String(d.name || ''),
+          email: String(d.email || ''),
+          status: (d.status as TeacherRequest['status']) || 'pending',
+          reviewedByUid: d.reviewedByUid ? String(d.reviewedByUid) : undefined,
+          createdAt: toIsoString(d.createdAt),
+          updatedAt: toIsoString(d.updatedAt),
+        };
+      });
+      callback(list);
+    },
+    (err) => {
+      console.warn('[Firestore] subscribeTeacherRequests:', err.message);
+      callback([]);
+    }
+  );
+}
+
+export function subscribeTeacherAccounts(
+  callback: (accounts: UserProfile[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'users'), where('role', '==', 'teacher')),
+    (snap) => {
+      const list: UserProfile[] = snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            uid: String(d.uid || docSnap.id),
+            name: String(d.name || 'Guru'),
+            email: d.email ? String(d.email) : undefined,
+            role: (d.role as UserProfile['role']) || 'teacher',
+            inviteCode: d.inviteCode ? String(d.inviteCode) : undefined,
+            createdAt: toIsoString(d.createdAt),
+            updatedAt: toIsoString(d.updatedAt),
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      callback(list);
+    },
+    (err) => {
+      console.warn('[Firestore] subscribeTeacherAccounts:', err.message);
+      callback([]);
+    }
+  );
+}
+
+export async function createTeacherInvite(
+  adminUid: string,
+  label: string,
+  maxUses = 5
+): Promise<TeacherInvite> {
+  const safeMax = Math.max(1, Math.min(100, Math.floor(Number(maxUses) || 1)));
+  const cleanLabel = truncateForSchema(label.trim() || 'Guru Kelas V', 100);
+  let code = generateTeacherInviteCode(6);
+
+  for (let i = 0; i < 4; i += 1) {
+    const existing = await getDoc(doc(db, 'teacher_invites', code)).catch(() => null);
+    if (!existing || !existing.exists()) break;
+    code = generateTeacherInviteCode(6);
+  }
+
+  try {
+    await setDoc(doc(db, 'teacher_invites', code), {
+      code,
+      label: cleanLabel,
+      createdByUid: adminUid,
+      isActive: true,
+      maxUses: safeMax,
+      usedCount: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `teacher_invites/${code}`);
+  }
+
+  const nowIso = new Date().toISOString();
+  return {
+    code,
+    label: cleanLabel,
+    createdByUid: adminUid,
+    isActive: true,
+    maxUses: safeMax,
+    usedCount: 0,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+export async function toggleTeacherInviteActive(
+  code: string,
+  isActive: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'teacher_invites', code), {
+      isActive,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `teacher_invites/${code}`);
+  }
+}
+
+export async function deleteTeacherInvite(code: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'teacher_invites', code));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `teacher_invites/${code}`);
+  }
+}
+
+export async function approveTeacherRequest(
+  adminUid: string,
+  request: TeacherRequest
+): Promise<void> {
+  const userRef = doc(db, 'users', request.uid);
+  const reqRef = doc(db, 'teacher_requests', request.uid);
+  const existingUser = await getDoc(userRef).catch(() => null);
+
+  const batch = writeBatch(db);
+  if (!existingUser || !existingUser.exists()) {
+    batch.set(userRef, {
+      uid: request.uid,
+      name: truncateForSchema(request.name || 'Guru Pendidikan Pancasila', 120),
+      email: truncateForSchema(request.email || '', 160),
+      role: 'teacher',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.update(userRef, {
+      name: truncateForSchema(request.name || 'Guru Pendidikan Pancasila', 120),
+      email: truncateForSchema(request.email || '', 160),
+      role: 'teacher',
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(reqRef, {
+    status: 'approved',
+    reviewedByUid: adminUid,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `teacher_requests/${request.uid}`);
+  }
+}
+
+export async function rejectTeacherRequest(
+  adminUid: string,
+  requestUid: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'teacher_requests', requestUid), {
+      status: 'rejected',
+      reviewedByUid: adminUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `teacher_requests/${requestUid}`);
+  }
 }
 
 // =========================================================

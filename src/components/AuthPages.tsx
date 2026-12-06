@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   BookOpen,
+  CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   Gamepad2,
@@ -10,6 +13,7 @@ import {
   KeyRound,
   Lock,
   LogIn,
+  LogOut,
   Mail,
   ShieldCheck,
   Star,
@@ -17,14 +21,18 @@ import {
   User,
 } from 'lucide-react';
 import {
+  activateTeacherWithInviteCode,
   DuplicateStudentError,
   loginStudentByCode,
   loginStudentByName,
   loginTeacherWithEmail,
   loginTeacherWithGoogle,
   registerTeacherWithEmail,
+  submitTeacherAccessRequest,
+  subscribeMyTeacherRequest,
   type StudentSession,
 } from '../services/eduService';
+import type { TeacherRequest } from '../types/edu';
 import { IndonesiaFlagMark, PancasilaCrestIcon } from './BrandEmblem';
 
 interface StudentLoginProps {
@@ -443,12 +451,16 @@ export const StudentLoginPage: React.FC<StudentLoginProps> = ({
 };
 
 interface TeacherLoginProps {
+  pendingUser?: FirebaseUser | null;
   onSuccess: () => void;
+  onPendingSignOut?: () => Promise<void>;
   onBack: () => void;
 }
 
 export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
+  pendingUser,
   onSuccess,
+  onPendingSignOut,
   onBack,
 }) => {
   const prefersReducedMotion = useReducedMotion();
@@ -456,10 +468,22 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
   const [teacherName, setTeacherName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [activationCode, setActivationCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [emailInUsePrompt, setEmailInUsePrompt] = useState(false);
+  const [myRequest, setMyRequest] = useState<TeacherRequest | null>(null);
+
+  useEffect(() => {
+    if (!pendingUser) {
+      setMyRequest(null);
+      return;
+    }
+    return subscribeMyTeacherRequest(pendingUser.uid, setMyRequest);
+  }, [pendingUser?.uid]);
 
   const mapAuthError = (err: unknown): { message: string; emailInUse?: boolean } => {
     const code = (err as { code?: string })?.code || '';
@@ -470,7 +494,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
     ) {
       return {
         message:
-          'Email ini sudah terdaftar di sistem. Jika sebelumnya masuk dengan Google, langsung klik tombol "Masuk dengan Google (Guru)" di bawah, atau beralih ke form Login.',
+          'Email ini sudah terdaftar di Firebase Auth. Silakan login lewat form Login atau klik "Masuk dengan Google (Guru)" untuk melanjutkan aktivasi akses guru.',
         emailInUse: true,
       };
     }
@@ -480,7 +504,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
     ) {
       return {
         message:
-          'Provider Email/Password belum diaktifkan di Firebase Console (Authentication → Sign-in method → Email/Password). Anda tetap bisa langsung masuk menggunakan tombol "Masuk dengan Google (Guru)" di bawah.',
+          'Pendaftaran Email & Password belum aktif di Firebase Console proyek ini (buka Authentication → Sign-in method → tambahkan/aktifkan Email/Password, dan pastikan pendaftaran akun baru diizinkan di Authentication → Settings → User actions). Sementara itu, Anda dapat langsung mendaftar lewat tombol "Daftar dengan Google (Guru)" di bawah.',
       };
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
@@ -538,20 +562,54 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
       setEmailInUsePrompt(false);
       return;
     }
+    if (mode === 'register') {
+      if (teacherName.trim().length < 2) {
+        setError('Masukkan nama lengkap guru minimal 2 huruf.');
+        setEmailInUsePrompt(false);
+        return;
+      }
+      if (password.length < 6) {
+        setError('Kata sandi minimal harus terdiri dari 6 karakter.');
+        setEmailInUsePrompt(false);
+        return;
+      }
+    }
     setError('');
+    setInfoMsg('');
     setEmailInUsePrompt(false);
     setLoading(true);
     try {
       if (mode === 'register') {
-        await registerTeacherWithEmail(
+        const res = await registerTeacherWithEmail(
           teacherName.trim() || 'Guru Pendidikan Pancasila',
           email,
-          password
+          password,
+          inviteCode
         );
+        if (res.status === 'approved') {
+          onSuccess();
+          return;
+        }
+        if (res.inviteError) {
+          setError(res.inviteError);
+          setInfoMsg(
+            'Akun Email & Kata Sandi Anda sudah berhasil dibuat dan permintaan akses telah dikirim ke Admin. Anda juga dapat memasukkan ulang Kode Undangan Guru di bawah.'
+          );
+        } else {
+          setInfoMsg(
+            'Akun Email & Kata Sandi berhasil didaftarkan! Permintaan akses guru telah dikirim ke Admin, atau masukkan Kode Undangan Guru untuk aktif langsung.'
+          );
+        }
       } else {
-        await loginTeacherWithEmail(email, password);
+        const res = await loginTeacherWithEmail(email, password);
+        if (res.status === 'approved') {
+          onSuccess();
+          return;
+        }
+        setInfoMsg(
+          'Akun Anda sudah masuk, namun belum aktif sebagai Guru. Masukkan Kode Undangan Guru atau ajukan persetujuan Admin di bawah.'
+        );
       }
-      onSuccess();
     } catch (err) {
       const mapped = mapAuthError(err);
       setError(mapped.message);
@@ -563,17 +621,88 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
 
   const handleGoogleLogin = async () => {
     setError('');
+    setInfoMsg('');
     setEmailInUsePrompt(false);
     setLoading(true);
     try {
-      await loginTeacherWithGoogle();
-      onSuccess();
+      const res = await loginTeacherWithGoogle(
+        mode === 'register' ? inviteCode : undefined,
+        mode === 'register' ? teacherName : undefined
+      );
+      if (res.status === 'approved') {
+        onSuccess();
+        return;
+      }
+      if (res.inviteError) {
+        setError(res.inviteError);
+      }
+      setInfoMsg(
+        'Akun Google terhubung dan permintaan akses guru telah dicatat. Tunggu persetujuan Admin atau masukkan Kode Undangan Guru di bawah.'
+      );
     } catch (err) {
       const mapped = mapAuthError(err);
       setError(mapped.message);
       setEmailInUsePrompt(false);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleActivateWithCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingUser) return;
+    if (!activationCode.trim()) {
+      setError('Masukkan Kode Undangan Guru terlebih dahulu.');
+      return;
+    }
+    setError('');
+    setInfoMsg('');
+    setLoading(true);
+    try {
+      await activateTeacherWithInviteCode(
+        pendingUser,
+        activationCode,
+        teacherName.trim() || pendingUser.displayName || undefined
+      );
+      onSuccess();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengaktifkan akun dengan kode undangan.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmitAccessRequest = async () => {
+    if (!pendingUser) return;
+    setError('');
+    setInfoMsg('');
+    setLoading(true);
+    try {
+      await submitTeacherAccessRequest(
+        pendingUser,
+        teacherName.trim() || pendingUser.displayName || undefined
+      );
+      setInfoMsg(
+        'Permintaan akses guru berhasil dikirim! Mohon tunggu persetujuan Admin di Dashboard Guru → Pengaturan.'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Gagal mengirim permintaan akses guru.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOutPending = async () => {
+    setError('');
+    setInfoMsg('');
+    if (onPendingSignOut) {
+      await onPendingSignOut();
     }
   };
 
@@ -635,12 +764,31 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                   <ShieldCheck className="w-9 h-9" />
                 </motion.div>
                 <h1 className="font-display font-bold text-3xl text-[#063B8F] mt-2.5">
-                  {mode === 'login' ? 'LOGIN GURU' : 'Daftar Akun Guru'}
+                  {pendingUser
+                    ? 'Aktivasi Akses Guru'
+                    : mode === 'login'
+                      ? 'LOGIN GURU'
+                      : 'Daftar Akun Guru'}
                 </h1>
                 <p className="text-sm font-semibold text-[#6C7890] mt-0.5">
                   Panel Admin EDU PANCASILA
                 </p>
               </div>
+
+            <AnimatePresence>
+              {infoMsg && (
+                <motion.div
+                  key={infoMsg}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.18 }}
+                  className="rounded-[14px] bg-[#EAF4FF] border border-[#0757C9]/25 px-4 py-2.5 text-xs sm:text-sm text-[#063B8F] mb-3 leading-relaxed"
+                >
+                  {infoMsg}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <AnimatePresence>
               {error && (
@@ -672,6 +820,110 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
               )}
             </AnimatePresence>
 
+            {pendingUser ? (
+              <div className="space-y-4">
+                <div className="rounded-[16px] bg-[#F6F9FD] border border-[#D4E2F4] p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#6C7890]">
+                        Akun Terautentikasi
+                      </div>
+                      <div className="text-sm font-bold text-[#14213D] truncate">
+                        {myRequest?.name ||
+                          pendingUser.displayName ||
+                          teacherName ||
+                          'Calon Guru'}
+                      </div>
+                      <div className="text-xs text-[#063B8F] truncate">
+                        {pendingUser.email}
+                      </div>
+                    </div>
+                    {myRequest?.status === 'pending' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF6DF] text-[#9A5B00] text-[11px] font-bold shrink-0">
+                        <Clock className="w-3.5 h-3.5" />
+                        Menunggu
+                      </span>
+                    )}
+                    {myRequest?.status === 'rejected' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEECEC] text-[#A81818] text-[11px] font-bold shrink-0">
+                        Ditolak
+                      </span>
+                    )}
+                  </div>
+
+                  {myRequest?.status === 'pending' ? (
+                    <p className="text-xs text-[#6C7890] leading-relaxed">
+                      Permintaan akses Anda sudah tercatat. Halaman ini akan
+                      otomatis membuka Dashboard Guru begitu Admin menyetujui,
+                      atau aktifkan langsung memakai Kode Undangan Guru.
+                    </p>
+                  ) : (
+                    <motion.button
+                      type="button"
+                      disabled={loading}
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                      onClick={handleSubmitAccessRequest}
+                      className="w-full py-2.5 px-4 rounded-[12px] bg-[#18A673] hover:bg-[#13875d] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      {myRequest?.status === 'rejected'
+                        ? 'Ajukan Ulang Persetujuan Admin'
+                        : 'Kirim Permintaan Persetujuan ke Admin'}
+                    </motion.button>
+                  )}
+                </div>
+
+                <form onSubmit={handleActivateWithCode} className="space-y-2.5">
+                  <label
+                    htmlFor="teacher-activation-code"
+                    className="block text-xs font-bold text-[#14213D]"
+                  >
+                    Punya Kode Undangan Guru dari Admin?
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-[#063B8F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="teacher-activation-code"
+                      type="text"
+                      value={activationCode}
+                      onChange={(e) => setActivationCode(e.target.value.toUpperCase())}
+                      placeholder="Contoh: GURU-7M4K2P"
+                      className="w-full pl-10 pr-4 py-3 rounded-[14px] border border-[#D4E2F4] bg-[#F8FBFF] font-mono font-bold text-sm text-[#14213D] uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#0757C9]"
+                    />
+                  </div>
+                  <motion.button
+                    type="submit"
+                    disabled={loading}
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
+                    className="w-full py-3 px-4 rounded-[14px] bg-gradient-to-r from-[#0757C9] to-[#0E74FF] text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {loading ? 'Mengaktifkan...' : 'Aktifkan dengan Kode Undangan'}
+                  </motion.button>
+                </form>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="py-2.5 px-3 rounded-[12px] bg-[#E8F1FE] hover:bg-[#D5E6FC] text-[#063B8F] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5" />
+                    Beranda
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOutPending}
+                    className="py-2.5 px-3 rounded-[12px] border border-[#D4E2F4] hover:bg-[#FEECEC] text-[#A81818] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Ganti Akun
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <AnimatePresence>
                 {mode === 'register' && (
@@ -680,22 +932,47 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
                     transition={{ duration: 0.16 }}
+                    className="space-y-3"
                   >
-                    <label
-                      htmlFor="teacher-name"
-                      className="block text-xs font-semibold text-[#14213D] mb-1"
-                    >
-                      Nama Guru
-                    </label>
-                    <input
-                      id="teacher-name"
-                      type="text"
-                      required
-                      value={teacherName}
-                      onChange={(e) => setTeacherName(e.target.value)}
-                      placeholder="Contoh: Ibu Siti Rahmawati, S.Pd."
-                      className="w-full px-4 py-3 rounded-[14px] border border-[#D4E2F4] bg-[#F8FBFF] text-sm text-[#14213D] focus:outline-none focus:ring-2 focus:ring-[#0757C9]"
-                    />
+                    <div>
+                      <label
+                        htmlFor="teacher-name"
+                        className="block text-xs font-semibold text-[#14213D] mb-1"
+                      >
+                        Nama Guru
+                      </label>
+                      <input
+                        id="teacher-name"
+                        type="text"
+                        required
+                        value={teacherName}
+                        onChange={(e) => setTeacherName(e.target.value)}
+                        placeholder="Contoh: Ibu Siti Rahmawati, S.Pd."
+                        className="w-full px-4 py-3 rounded-[14px] border border-[#D4E2F4] bg-[#F8FBFF] text-sm text-[#14213D] focus:outline-none focus:ring-2 focus:ring-[#0757C9]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="teacher-invite-code"
+                        className="block text-xs font-semibold text-[#14213D] mb-1"
+                      >
+                        Kode Undangan Guru (Opsional)
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="w-4 h-4 text-[#063B8F] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="teacher-invite-code"
+                          type="text"
+                          value={inviteCode}
+                          onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                          placeholder="Contoh: GURU-7M4K2P"
+                          className="w-full pl-10 pr-4 py-2.5 rounded-[14px] border border-[#D4E2F4] bg-[#F8FBFF] font-mono font-bold text-xs sm:text-sm text-[#14213D] uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-[#0757C9]"
+                        />
+                      </div>
+                      <p className="text-[11px] text-[#6C7890] mt-1">
+                        Opsional — kosongkan bila ingin menunggu persetujuan Admin.
+                      </p>
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -798,7 +1075,9 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                   d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                 />
               </svg>
-              Masuk dengan Google (Guru)
+              {mode === 'register'
+                ? 'Daftar dengan Google (Guru)'
+                : 'Masuk dengan Google (Guru)'}
             </motion.button>
 
             <motion.button
@@ -818,6 +1097,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                 onClick={() => {
                   setMode(mode === 'login' ? 'register' : 'login');
                   setError('');
+                  setInfoMsg('');
                   setEmailInUsePrompt(false);
                 }}
                 className="font-bold hover:underline cursor-pointer"
@@ -831,6 +1111,8 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                 Khusus Guru
               </span>
               </div>
+              </>
+            )}
             </motion.div>
           </div>
         </div>

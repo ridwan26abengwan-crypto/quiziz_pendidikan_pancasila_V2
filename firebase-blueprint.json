@@ -9,6 +9,7 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "email": { "type": "string", "maxLength": 160 },
         "role": { "type": "string", "enum": ["teacher", "student"] },
+        "inviteCode": { "type": "string", "minLength": 9, "maxLength": 17, "pattern": "^GURU-[A-Z0-9]{4,12}$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -197,12 +198,52 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "className", "bestScore", "averageScore", "totalScore", "quizCount", "updatedAt"]
+    },
+    "TeacherInvite": {
+      "title": "TeacherInvite",
+      "description": "Kode undangan akses guru baru yang dibuat oleh admin untuk aktivasi akun guru secara aman.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 9, "maxLength": 17, "pattern": "^GURU-[A-Z0-9]{4,12}$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isActive": { "type": "boolean" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "lastUsedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "label", "createdByUid", "isActive", "maxUses", "usedCount", "createdAt", "updatedAt"]
+    },
+    "TeacherRequest": {
+      "title": "TeacherRequest",
+      "description": "Permintaan akses pendaftaran guru baru yang menunggu persetujuan admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
       "description": "Menyimpan data akun guru/admin atau referensi user auth."
+    },
+    "/teacher_invites/{code}": {
+      "schema": { "$ref": "#/entities/TeacherInvite" },
+      "description": "Menyimpan kode undangan guru untuk pendaftaran guru baru tanpa persetujuan manual."
+    },
+    "/teacher_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/TeacherRequest" },
+      "description": "Menyimpan permintaan pendaftaran guru baru yang disetujui oleh admin."
     },
     "/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig, useReducedMotion } from 'motion/react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
-import { auth, isFirebaseConfigured, testConnection } from './lib/firebase';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db, isFirebaseConfigured, testConnection } from './lib/firebase';
 import {
   connectStudentWithGoogle,
   ensureStudentFirebaseAuth,
@@ -60,6 +61,7 @@ function MainApp() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
   const [teacherUser, setTeacherUser] = useState<FirebaseUser | null>(null);
+  const [pendingTeacherUser, setPendingTeacherUser] = useState<FirebaseUser | null>(null);
   const [teacherDisplayName, setTeacherDisplayName] = useState('Guru Kelas V');
   const [studentSession, setStudentSession] = useState<StudentSession | null>(
     () => getStoredStudentSession()
@@ -107,6 +109,7 @@ function MainApp() {
           const profile = await fetchTeacherProfile(user.uid).catch(() => null);
           if (isBootstrapAdmin || profile?.role === 'teacher') {
             setTeacherUser(user);
+            setPendingTeacherUser(null);
             setTeacherDisplayName(
               profile?.name ||
                 user.displayName ||
@@ -116,17 +119,52 @@ function MainApp() {
             await seedInitialCurriculumIfEmpty(user.uid).catch(() => undefined);
           } else {
             setTeacherUser(null);
+            setPendingTeacherUser(user);
           }
         } catch {
           setTeacherUser(null);
+          setPendingTeacherUser(user);
         }
       } else {
         setTeacherUser(null);
+        setPendingTeacherUser(null);
       }
       setAuthReady(true);
     });
     return () => unsub();
   }, []);
+
+  // Pantau aktivasi realtime untuk guru baru yang menunggu persetujuan Admin atau klaim kode
+  useEffect(() => {
+    if (!pendingTeacherUser) return;
+    return onSnapshot(
+      doc(db, 'users', pendingTeacherUser.uid),
+      async (snap) => {
+        if (!snap.exists()) return;
+        const d = snap.data();
+        if (d.role === 'teacher') {
+          setTeacherUser(pendingTeacherUser);
+          setTeacherDisplayName(
+            String(
+              d.name ||
+                pendingTeacherUser.displayName ||
+                pendingTeacherUser.email?.split('@')[0] ||
+                'Guru Pendidikan Pancasila'
+            )
+          );
+          setPendingTeacherUser(null);
+          await seedInitialCurriculumIfEmpty(pendingTeacherUser.uid).catch(() => undefined);
+          setRoute((prev) =>
+            prev === 'teacher-login' || prev === 'teacher-portal'
+              ? 'teacher-portal'
+              : prev
+          );
+          showToast('success', 'Akses guru Anda sudah aktif!');
+        }
+      },
+      () => undefined
+    );
+  }, [pendingTeacherUser?.uid]);
 
   // Pastikan sesi siswa otomatis tersinkronisasi ke Firestore bila Anonymous Auth aktif
   useEffect(() => {
@@ -278,7 +316,24 @@ function MainApp() {
     showToast('info', 'Kamu telah keluar dari sesi siswa.');
   };
 
-  const handleTeacherLoginSuccess = () => {
+  const handleTeacherLoginSuccess = async () => {
+    const active = auth.currentUser;
+    if (active && !active.isAnonymous) {
+      const profile = await fetchTeacherProfile(active.uid).catch(() => null);
+      const isBootstrapAdmin =
+        active.email?.toLowerCase() === 'rdwanwannn@gmail.com' &&
+        active.emailVerified;
+      if (isBootstrapAdmin || profile?.role === 'teacher') {
+        setTeacherUser(active);
+        setPendingTeacherUser(null);
+        setTeacherDisplayName(
+          profile?.name ||
+            active.displayName ||
+            active.email?.split('@')[0] ||
+            'Guru Pendidikan Pancasila'
+        );
+      }
+    }
     setRoute('teacher-portal');
     showToast('success', 'Berhasil masuk ke Dashboard Guru.');
   };
@@ -286,6 +341,7 @@ function MainApp() {
   const handleTeacherLogout = async () => {
     await logoutTeacher();
     setTeacherUser(null);
+    setPendingTeacherUser(null);
     setRoute('landing');
     showToast('info', 'Anda telah keluar dari Panel Guru.');
   };
@@ -436,7 +492,9 @@ function MainApp() {
             transition={routeTransition}
           >
             <TeacherLoginPage
+              pendingUser={pendingTeacherUser}
               onSuccess={handleTeacherLoginSuccess}
+              onPendingSignOut={handleTeacherLogout}
               onBack={() => setRoute('landing')}
             />
           </motion.div>
@@ -476,7 +534,9 @@ function MainApp() {
             transition={routeTransition}
           >
             <TeacherLoginPage
+              pendingUser={pendingTeacherUser}
               onSuccess={handleTeacherLoginSuccess}
+              onPendingSignOut={handleTeacherLogout}
               onBack={() => setRoute('landing')}
             />
           </motion.div>

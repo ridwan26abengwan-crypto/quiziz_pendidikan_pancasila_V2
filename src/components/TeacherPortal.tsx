@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   Copy,
   Database,
   Edit3,
@@ -19,17 +20,21 @@ import {
   Heart,
   HelpCircle,
   Home,
+  KeyRound,
   LogOut,
   Menu,
   Plus,
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Trophy,
   Upload,
+  UserCheck,
   Users,
+  UserX,
   X,
 } from 'lucide-react';
 import type {
@@ -44,6 +49,9 @@ import type {
   QuizResult,
   Reflection,
   Student,
+  TeacherInvite,
+  TeacherRequest,
+  UserProfile,
 } from '../types/edu';
 import {
   computeTeacherAnalytics,
@@ -68,18 +76,26 @@ import {
 } from '../utils/textbookQuestionGenerator';
 import { FIREBASE_CONFIG_SUMMARY } from '../lib/firebase';
 import {
+  approveTeacherRequest,
+  createTeacherInvite,
   deleteBookByTeacher,
   deleteMaterialByTeacher,
   deleteQuestionByTeacher,
   deleteQuizByTeacher,
   deleteReflectionByTeacher,
   deleteStudentByTeacher,
+  deleteTeacherInvite,
+  rejectTeacherRequest,
   saveGeneratedQuestionsBatch,
   seedInitialCurriculumIfEmpty,
+  subscribeTeacherAccounts,
+  subscribeTeacherInvites,
+  subscribeTeacherRequests,
   syncOfficialTextbookCurriculumByTeacher,
   toggleBookActiveByTeacher,
   toggleQuestionPublishedByTeacher,
   toggleQuizActiveByTeacher,
+  toggleTeacherInviteActive,
   updateQuestionDifficultyByTeacher,
   uploadAndSaveBookByTeacher,
   upsertMaterialByTeacher,
@@ -293,6 +309,30 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     isActive: true,
   });
 
+  const [teacherInvites, setTeacherInvites] = useState<TeacherInvite[]>([]);
+  const [teacherRequests, setTeacherRequests] = useState<TeacherRequest[]>([]);
+  const [teacherAccounts, setTeacherAccounts] = useState<UserProfile[]>([]);
+  const [inviteLabel, setInviteLabel] = useState('Guru Kelas V');
+  const [inviteMaxUses, setInviteMaxUses] = useState(5);
+  const [copiedInviteCode, setCopiedInviteCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!teacherUid) return;
+    const unsubs = [
+      subscribeTeacherInvites(setTeacherInvites),
+      subscribeTeacherRequests(setTeacherRequests),
+      subscribeTeacherAccounts(setTeacherAccounts),
+    ];
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [teacherUid]);
+
+  const pendingRequestsCount = useMemo(
+    () => teacherRequests.filter((r) => r.status === 'pending').length,
+    [teacherRequests]
+  );
+
   const analytics = useMemo(
     () => computeTeacherAnalytics(students, materials, quizzes, results),
     [students, materials, quizzes, results]
@@ -304,6 +344,98 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     setActiveTab(tab);
     setMobileMenuOpen(false);
     setSearchTerm('');
+  };
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const created = await createTeacherInvite(
+        teacherUid,
+        inviteLabel,
+        inviteMaxUses
+      );
+      setInviteLabel('Guru Kelas V');
+      onNotify('success', `Kode undangan guru dibuat: ${created.code}`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal membuat kode undangan.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleInvite = async (code: string, isActive: boolean) => {
+    setBusy(true);
+    try {
+      await toggleTeacherInviteActive(code, isActive);
+      onNotify(
+        'success',
+        isActive
+          ? `Kode ${code} diaktifkan kembali.`
+          : `Kode ${code} dinonaktifkan.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal mengubah status kode.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteInvite = async (code: string) => {
+    setBusy(true);
+    try {
+      await deleteTeacherInvite(code);
+      onNotify('info', `Kode undangan ${code} dihapus.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menghapus kode undangan.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyInvite = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => undefined);
+    setCopiedInviteCode(code);
+    window.setTimeout(() => setCopiedInviteCode(null), 2000);
+  };
+
+  const handleApproveRequest = async (req: TeacherRequest) => {
+    setBusy(true);
+    try {
+      await approveTeacherRequest(teacherUid, req);
+      onNotify('success', `Akses guru untuk ${req.name} telah disetujui.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menyetujui permintaan guru.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRejectRequest = async (req: TeacherRequest) => {
+    setBusy(true);
+    try {
+      await rejectTeacherRequest(teacherUid, req.uid);
+      onNotify('info', `Permintaan akses ${req.name} ditolak.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menolak permintaan guru.'
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   // =========================================================
@@ -732,7 +864,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                   />
                 )}
                 <Icon className="w-4 h-4 shrink-0 relative z-10" />
-                <span className="truncate relative z-10">{item.label}</span>
+                <span className="truncate relative z-10 flex-1 text-left">
+                  {item.label}
+                </span>
+                {item.id === 'settings' && pendingRequestsCount > 0 && (
+                  <span className="relative z-10 px-1.5 py-0.5 rounded-full bg-[#F5B700] text-[#063B8F] text-[10px] font-bold tabular-nums">
+                    {pendingRequestsCount}
+                  </span>
+                )}
               </motion.button>
             );
           })}
@@ -2272,12 +2411,263 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             >
               <div>
                 <h1 className="font-display font-bold text-2xl text-[#14213D]">
-                  Pengaturan & Integrasi Firebase
+                  Pengaturan Akses Guru &amp; Integrasi Firebase
                 </h1>
                 <p className="text-sm text-[#6C7890]">
-                  Informasi koneksi database realtime dan panduan aktivasi
-                  metode login di Firebase Console.
+                  Kelola pendaftaran guru baru, kode undangan akses, serta
+                  sinkronisasi database realtime.
                 </p>
+              </div>
+
+              {/* Manajemen Akses & Pendaftaran Guru Baru */}
+              <div className="edu-card p-6 space-y-6">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-[12px] bg-[#EAF4FF] text-[#0757C9] flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display font-bold text-lg text-[#14213D]">
+                      Akses &amp; Pendaftaran Guru Baru
+                    </h2>
+                    <p className="text-xs text-[#6C7890]">
+                      Bagikan Kode Undangan Guru agar rekan guru dapat langsung
+                      mendaftar, atau setujui permintaan akses yang masuk secara
+                      realtime.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Permintaan Akses Guru Masuk */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-[#14213D] flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[#D97706]" />
+                      Permintaan Persetujuan Guru
+                    </h3>
+                    {pendingRequestsCount > 0 && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-[#FFF6DF] text-[#9A5B00] text-xs font-bold tabular-nums">
+                        {pendingRequestsCount} Menunggu
+                      </span>
+                    )}
+                  </div>
+
+                  {teacherRequests.length === 0 ? (
+                    <div className="rounded-[14px] bg-[#F6F9FD] border border-[#E2ECF8] p-4 text-xs text-[#6C7890]">
+                      Belum ada permintaan pendaftaran guru baru yang menunggu
+                      persetujuan.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {teacherRequests.map((req) => (
+                        <div
+                          key={req.uid}
+                          className="rounded-[14px] bg-[#F6F9FD] border border-[#E2ECF8] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-[#14213D] truncate">
+                                {req.name}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  req.status === 'approved'
+                                    ? 'bg-[#EAF9F3] text-[#117A54]'
+                                    : req.status === 'rejected'
+                                      ? 'bg-[#FEECEC] text-[#A81818]'
+                                      : 'bg-[#FFF6DF] text-[#9A5B00]'
+                                }`}
+                              >
+                                {req.status === 'approved'
+                                  ? 'Disetujui'
+                                  : req.status === 'rejected'
+                                    ? 'Ditolak'
+                                    : 'Menunggu'}
+                              </span>
+                            </div>
+                            <div className="text-xs text-[#063B8F] truncate mt-0.5">
+                              {req.email}
+                            </div>
+                            <div className="text-[11px] text-[#6C7890] mt-0.5">
+                              {formatIndonesianDate(req.updatedAt)}
+                            </div>
+                          </div>
+
+                          {req.status !== 'approved' && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleApproveRequest(req)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] bg-[#18A673] hover:bg-[#13875d] text-white text-xs font-bold cursor-pointer"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                                Setujui Guru
+                              </button>
+                              {req.status === 'pending' && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRejectRequest(req)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] border border-[#D4E2F4] bg-white hover:bg-[#FEECEC] text-[#A81818] text-xs font-semibold cursor-pointer"
+                                >
+                                  <UserX className="w-3.5 h-3.5" />
+                                  Tolak
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Buat & Kelola Kode Undangan Guru */}
+                <div className="pt-4 border-t border-[#E2ECF8] space-y-3">
+                  <h3 className="text-sm font-bold text-[#14213D] flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-[#0757C9]" />
+                    Kode Undangan Guru (Aktif Otomatis)
+                  </h3>
+                  <form
+                    onSubmit={handleCreateInvite}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                  >
+                    <div className="sm:col-span-6">
+                      <label className="block text-xs font-semibold text-[#6C7890] mb-1">
+                        Keterangan Undangan
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={100}
+                        value={inviteLabel}
+                        onChange={(e) => setInviteLabel(e.target.value)}
+                        placeholder="Misal: Guru Kelas V-B"
+                        className="w-full px-3.5 py-2.5 rounded-[12px] border border-[#D4E2F4] bg-[#F6F9FD] text-sm text-[#14213D]"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-[#6C7890] mb-1">
+                        Maks. Pakai
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        required
+                        value={inviteMaxUses}
+                        onChange={(e) =>
+                          setInviteMaxUses(Number(e.target.value) || 1)
+                        }
+                        className="w-full px-3 py-2.5 rounded-[12px] border border-[#D4E2F4] bg-[#F6F9FD] text-sm font-bold text-[#14213D] tabular-nums"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#0757C9] hover:bg-[#063B8F] text-white text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-4 h-4" />
+                        Buat Kode Undangan
+                      </button>
+                    </div>
+                  </form>
+
+                  {teacherInvites.length > 0 && (
+                    <div className="space-y-2">
+                      {teacherInvites.map((inv) => (
+                        <div
+                          key={inv.code}
+                          className="rounded-[14px] bg-[#F6F9FD] border border-[#E2ECF8] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="font-mono font-bold text-sm text-[#063B8F] bg-[#EAF4FF] border border-[#0757C9]/20 px-2.5 py-1 rounded-[10px] shrink-0">
+                              {inv.code}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#14213D] truncate">
+                                {inv.label}
+                              </div>
+                              <div className="text-[11px] text-[#6C7890] tabular-nums">
+                                Terpakai {inv.usedCount} / {inv.maxUses} ·{' '}
+                                {inv.isActive ? 'Aktif' : 'Nonaktif'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyInvite(inv.code)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-white border border-[#D4E2F4] hover:bg-[#EAF4FF] text-[#063B8F] text-xs font-semibold cursor-pointer"
+                            >
+                              {copiedInviteCode === inv.code ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-[#18A673]" />
+                                  Disalin
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  Salin
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleToggleInvite(inv.code, !inv.isActive)
+                              }
+                              className="px-2.5 py-1.5 rounded-[10px] bg-white border border-[#D4E2F4] hover:bg-[#F6F9FD] text-[#14213D] text-xs font-semibold cursor-pointer"
+                            >
+                              {inv.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={`Hapus kode ${inv.code}`}
+                              onClick={() => handleDeleteInvite(inv.code)}
+                              className="p-1.5 rounded-[10px] bg-white border border-[#D4E2F4] hover:bg-[#FEECEC] text-[#A81818] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Daftar Guru Aktif */}
+                {teacherAccounts.length > 0 && (
+                  <div className="pt-4 border-t border-[#E2ECF8] space-y-2.5">
+                    <h3 className="text-sm font-bold text-[#14213D] flex items-center gap-2">
+                      <Users className="w-4 h-4 text-[#18A673]" />
+                      Daftar Akun Guru Aktif ({teacherAccounts.length})
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {teacherAccounts.map((acc) => (
+                        <div
+                          key={acc.uid}
+                          className="rounded-[12px] bg-[#F6F9FD] border border-[#E2ECF8] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#14213D] truncate">
+                              {acc.name}
+                            </div>
+                            <div className="text-[11px] text-[#6C7890] truncate">
+                              {acc.email || acc.uid}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md bg-[#EAF9F3] text-[#117A54] text-[10px] font-bold shrink-0">
+                            {acc.inviteCode ? acc.inviteCode : 'Guru Aktif'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="edu-card p-6 space-y-4">

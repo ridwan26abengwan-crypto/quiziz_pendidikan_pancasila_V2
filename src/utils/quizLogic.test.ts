@@ -367,5 +367,23 @@ test('generateStudentCode, normalizeStudentCode, dan isValidStudentCodeFormat be
   assert.equal(isValidStudentCodeFormat('EP-1'), false);
 });
 
+test('generateTeacherInviteCode, normalizeTeacherInviteCode, dan isValidTeacherInviteCodeFormat bekerja konsisten', async () => {
+  const {
+    generateTeacherInviteCode,
+    isValidTeacherInviteCodeFormat,
+    normalizeTeacherInviteCode,
+  } = await import('./quizLogic');
+
+  const code = generateTeacherInviteCode(6);
+  assert.equal(isValidTeacherInviteCodeFormat(code), true);
+  assert.match(code, /^GURU-[A-Z0-9]{6}$/);
+
+  assert.equal(normalizeTeacherInviteCode(' guru-ab12cd '), 'GURU-AB12CD');
+  assert.equal(normalizeTeacherInviteCode('ab12cd'), 'GURU-AB12CD');
+  assert.equal(normalizeTeacherInviteCode('guruab12cd'), 'GURU-AB12CD');
+  assert.equal(isValidTeacherInviteCodeFormat('GURU-AB12CD'), true);
+  assert.equal(isValidTeacherInviteCodeFormat('GURU-12'), false);
+});
+
 
 

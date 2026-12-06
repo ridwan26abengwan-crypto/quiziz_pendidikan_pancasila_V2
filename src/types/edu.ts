@@ -3,12 +3,36 @@ export type MaterialStatus = 'published' | 'draft';
 export type OptionKey = 'A' | 'B' | 'C' | 'D';
 export type QuestionDifficulty = 'mudah' | 'sedang' | 'sulit';
 export type QuizDifficultyFilter = 'semua' | QuestionDifficulty;
+export type TeacherRequestStatus = 'pending' | 'approved' | 'rejected';
 
 export interface UserProfile {
   uid: string;
   name: string;
   email?: string;
   role: UserRole;
+  inviteCode?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeacherInvite {
+  code: string;
+  label: string;
+  createdByUid: string;
+  isActive: boolean;
+  maxUses: number;
+  usedCount: number;
+  lastUsedByUid?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeacherRequest {
+  uid: string;
+  name: string;
+  email: string;
+  status: TeacherRequestStatus;
+  reviewedByUid?: string;
   createdAt: string;
   updatedAt: string;
 }
