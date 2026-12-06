@@ -407,6 +407,20 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
               </p>
             </div>
 
+            {(scored.percentage >= 100 ||
+              (scored.totalQuestions > 0 &&
+                scored.correctCount >= scored.totalQuestions)) && (
+              <motion.div
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.28 }}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-[14px] bg-gradient-to-r from-[#FFF6D6] to-[#FFEB99] border border-[#F5B700]/60 text-[#92400E] text-xs sm:text-sm font-bold shadow-xs mx-auto"
+              >
+                <Award className="w-4 h-4 text-[#D97706] shrink-0" />
+                Lencana Juara Nilai Sempurna (100%) Terbuka!
+              </motion.div>
+            )}
+
             <motion.div
               initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.92 }}
               animate={{ opacity: 1, scale: 1 }}

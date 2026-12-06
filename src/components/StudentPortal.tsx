@@ -35,8 +35,10 @@ import type {
   Student,
 } from '../types/edu';
 import {
+  computeStudentAchievements,
   formatIndonesianDate,
   getPredicateFromScore,
+  isPerfectQuizResult,
   rankLeaderboard,
   type ScoredAttempt,
 } from '../utils/quizLogic';
@@ -48,6 +50,11 @@ import {
 } from '../utils/materialParser';
 import type { StudentSession } from '../services/eduService';
 import { PancasilaCrestIcon } from './BrandEmblem';
+import {
+  AchievementBadgesRow,
+  AchievementToast,
+  type AchievementNoticePayload,
+} from './AchievementNotice';
 import { LeaderboardView } from './LeaderboardView';
 import { PdfBookReader } from './PdfBookReader';
 import { QuizRunner } from './QuizRunner';
@@ -120,6 +127,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const [savingReflection, setSavingReflection] = useState(false);
   const [reflectionError, setReflectionError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [achievementNotice, setAchievementNotice] =
+    useState<AchievementNoticePayload | null>(null);
 
   const publishedMaterials = useMemo(
     () => materials.filter((m) => m.status === 'published'),
@@ -175,6 +184,48 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   };
 
   const completedMaterialIds = readingProgress?.completedMaterialIds || [];
+  const achievements = useMemo(
+    () =>
+      computeStudentAchievements(
+        publishedMaterials,
+        completedMaterialIds,
+        myResults
+      ),
+    [publishedMaterials, completedMaterialIds, myResults]
+  );
+
+  const handleMarkMaterialReadWithNotice = async (materialId: string) => {
+    const wasAllCompleted = achievements.allMaterialsCompleted;
+    await onMarkMaterialRead(materialId);
+    const updatedSet = new Set([...completedMaterialIds, materialId]);
+    const nowAllCompleted =
+      publishedMaterials.length > 0 &&
+      publishedMaterials.every((m) => updatedSet.has(m.id));
+    if (!wasAllCompleted && nowAllCompleted) {
+      setAchievementNotice({
+        id: `mat-${Date.now()}`,
+        kind: 'all-materials',
+        totalMaterials: publishedMaterials.length,
+      });
+    }
+  };
+
+  const handleSubmitQuizWithNotice = async (
+    quiz: Quiz,
+    scored: ScoredAttempt
+  ): Promise<QuizResult> => {
+    const saved = await onSubmitQuiz(quiz, scored);
+    if (isPerfectQuizResult(scored)) {
+      setAchievementNotice({
+        id: `quiz-${Date.now()}`,
+        kind: 'perfect-quiz',
+        score: scored.score,
+        maxScore: scored.maxScore,
+      });
+    }
+    return saved;
+  };
+
   const totalBookPages =
     readingProgress?.totalPages ||
     books[0]?.totalPages ||
@@ -752,9 +803,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </div>
                     </div>
 
+                    <AchievementBadgesRow achievements={achievements} />
+
                     <div className="rounded-[14px] bg-[#EAF4FF] px-4 py-3 text-center text-xs sm:text-sm font-semibold text-[#063B8F]">
-                      Terus belajar dan kerjakan kuis untuk meraih peringkat
-                      terbaikmu!
+                      {achievements.allMaterialsCompleted &&
+                      achievements.perfectQuizAchieved
+                        ? 'Luar biasa! Kedua lencana pencapaian utama sudah berhasil kamu raih!'
+                        : 'Selesaikan semua materi atau raih nilai 100% pada kuis untuk membuka lencana pencapaian!'}
                     </div>
                   </div>
                 </div>
@@ -1102,7 +1157,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                             <motion.button
                               type="button"
                               whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-                              onClick={() => onMarkMaterialRead(selectedMaterial.id)}
+                              onClick={() =>
+                                handleMarkMaterialReadWithNotice(selectedMaterial.id)
+                              }
                               className="inline-flex items-center gap-2 px-5 py-3 rounded-[16px] bg-[#18A673] text-white font-bold text-sm hover:bg-[#13875d] cursor-pointer whitespace-nowrap"
                             >
                               <CheckCircle2 className="w-4 h-4" />
@@ -1196,6 +1253,31 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {achievements.allMaterialsCompleted && (
+                    <div className="rounded-[18px] bg-[#EAF9F3] border border-[#18A673]/35 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-[12px] bg-[#18A673] text-white flex items-center justify-center shrink-0">
+                          <Award className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="font-display font-bold text-sm sm:text-base text-[#14213D]">
+                            Lencana Penjelajah Materi Terbuka!
+                          </div>
+                          <p className="text-xs text-[#117A54]">
+                            Selamat! Seluruh {achievements.totalPublishedCount} materi Pendidikan Pancasila telah kamu baca tuntas.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigateTab('quiz')}
+                        className="px-4 py-2 rounded-[12px] bg-[#18A673] hover:bg-[#13875d] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        Uji Pemahaman di Kuis →
+                      </button>
+                    </div>
+                  )}
 
                   {publishedMaterials.length === 0 ? (
                     <div className="edu-card p-10 text-center">
@@ -1323,7 +1405,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 quizzes={quizzes}
                 questions={questions}
                 studentName={session.name}
-                onSubmitAttempt={onSubmitQuiz}
+                onSubmitAttempt={handleSubmitQuizWithNotice}
                 onNavigate={(t) => navigateTab(t)}
               />
             </motion.div>
@@ -1348,6 +1430,22 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   dari yang terbaru.
                 </p>
               </div>
+
+              {achievements.perfectQuizAchieved && (
+                <div className="rounded-[18px] bg-gradient-to-r from-[#FFF9E6] to-[#FFF2C2] border border-[#F5B700]/50 px-5 py-4 flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-[12px] bg-[#F59E0B] text-white flex items-center justify-center shrink-0">
+                    <Trophy className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-display font-bold text-sm sm:text-base text-[#14213D]">
+                      Lencana Juara Nilai Sempurna ({achievements.perfectQuizCount}x Skor 100%)
+                    </div>
+                    <p className="text-xs text-[#9A5B00]">
+                      Keren! Kamu pernah menjawab benar seluruh soal pada pengerjaan kuis.
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {myResults.length === 0 ? (
                 <div className="edu-card p-10 text-center space-y-4">
@@ -1591,6 +1689,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           );
         })}
       </nav>
+
+      <AchievementToast
+        notice={achievementNotice}
+        onDismiss={() => setAchievementNotice(null)}
+      />
     </div>
   );
 };

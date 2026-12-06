@@ -392,5 +392,44 @@ test('chunkArray membagi daftar menjadi batch aman dan menangani input kosong', 
   assert.deepEqual(chunkArray(['a', 'b'], 0), [['a'], ['b']]);
 });
 
+test('computeStudentAchievements mendeteksi tuntas semua materi dan nilai sempurna kuis', async () => {
+  const { computeStudentAchievements, isPerfectQuizResult } = await import(
+    './quizLogic'
+  );
+
+  assert.equal(
+    isPerfectQuizResult({ percentage: 100, correctCount: 5, totalQuestions: 5 }),
+    true
+  );
+  assert.equal(
+    isPerfectQuizResult({ percentage: 80, correctCount: 4, totalQuestions: 5 }),
+    false
+  );
+
+  const partial = computeStudentAchievements(
+    [{ id: 'm1' }, { id: 'm2' }],
+    ['m1'],
+    [{ percentage: 80, correctCount: 4, totalQuestions: 5 }]
+  );
+  assert.equal(partial.allMaterialsCompleted, false);
+  assert.equal(partial.completedPublishedCount, 1);
+  assert.equal(partial.perfectQuizAchieved, false);
+
+  const unlocked = computeStudentAchievements(
+    [{ id: 'm1' }, { id: 'm2' }],
+    ['m1', 'm2', 'm-deleted'],
+    [
+      { percentage: 60, correctCount: 3, totalQuestions: 5 },
+      { percentage: 100, correctCount: 5, totalQuestions: 5 },
+    ]
+  );
+  assert.equal(unlocked.allMaterialsCompleted, true);
+  assert.equal(unlocked.completedPublishedCount, 2);
+  assert.equal(unlocked.totalPublishedCount, 2);
+  assert.equal(unlocked.perfectQuizAchieved, true);
+  assert.equal(unlocked.perfectQuizCount, 1);
+});
+
+
 
 

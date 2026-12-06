@@ -461,3 +461,46 @@ export function chunkArray<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
+export interface StudentAchievementStatus {
+  allMaterialsCompleted: boolean;
+  perfectQuizAchieved: boolean;
+  completedPublishedCount: number;
+  totalPublishedCount: number;
+  perfectQuizCount: number;
+}
+
+export function isPerfectQuizResult(
+  result: Pick<QuizResult, 'percentage' | 'correctCount' | 'totalQuestions'>
+): boolean {
+  if (result.totalQuestions > 0 && result.correctCount >= result.totalQuestions) {
+    return true;
+  }
+  return result.percentage >= 100;
+}
+
+export function computeStudentAchievements(
+  publishedMaterials: Pick<Material, 'id'>[],
+  completedMaterialIds: string[],
+  myResults: Pick<QuizResult, 'percentage' | 'correctCount' | 'totalQuestions'>[]
+): StudentAchievementStatus {
+  const completedSet = new Set(completedMaterialIds);
+  const totalPublishedCount = publishedMaterials.length;
+  const completedPublishedCount = publishedMaterials.filter((m) =>
+    completedSet.has(m.id)
+  ).length;
+  const allMaterialsCompleted =
+    totalPublishedCount > 0 && completedPublishedCount === totalPublishedCount;
+
+  const perfectQuizCount = myResults.filter(isPerfectQuizResult).length;
+  const perfectQuizAchieved = perfectQuizCount > 0;
+
+  return {
+    allMaterialsCompleted,
+    perfectQuizAchieved,
+    completedPublishedCount,
+    totalPublishedCount,
+    perfectQuizCount,
+  };
+}
+
+
