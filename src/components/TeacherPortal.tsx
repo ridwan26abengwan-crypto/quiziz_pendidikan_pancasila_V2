@@ -179,6 +179,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     className: string;
   }>({ open: false, name: '', className: 'V' });
   const [inspectStudent, setInspectStudent] = useState<Student | null>(null);
+  const [deleteStudentTarget, setDeleteStudentTarget] = useState<Student | null>(null);
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
 
   // Material modal state
@@ -463,6 +464,30 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Gagal menyimpan data siswa.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteStudent = async () => {
+    if (!deleteStudentTarget) return;
+    const target = deleteStudentTarget;
+    setBusy(true);
+    try {
+      const { deletedResults } = await deleteStudentByTeacher(target.id);
+      if (inspectStudent?.id === target.id) {
+        setInspectStudent(null);
+      }
+      setDeleteStudentTarget(null);
+      onNotify(
+        'success',
+        `Siswa ${target.name} beserta ${deletedResults} hasil kuisnya telah dihapus permanen.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menghapus siswa dan hasil kuisnya.'
       );
     } finally {
       setBusy(false);
@@ -1333,12 +1358,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await deleteStudentByTeacher(st.id);
-                                  onNotify('success', `Siswa ${st.name} dihapus.`);
-                                }}
+                                disabled={busy}
+                                onClick={() => setDeleteStudentTarget(st)}
                                 aria-label={`Hapus ${st.name}`}
-                                className="p-2 rounded-[10px] bg-[#FEECEC] text-[#E52424] cursor-pointer"
+                                className="p-2 rounded-[10px] bg-[#FEECEC] text-[#E52424] hover:bg-[#FADADA] cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -2848,6 +2871,78 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 </button>
               </div>
             </form>
+          </motion.div>
+        </motion.div>
+      )}
+      </AnimatePresence>
+
+      {/* Delete Student Permanent Confirmation Modal */}
+      <AnimatePresence>
+      {deleteStudentTarget && (
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-student-title"
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.94, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
+            className="edu-card max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-[12px] bg-[#FEECEC] text-[#E52424] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3
+                  id="delete-student-title"
+                  className="font-display font-bold text-lg text-[#14213D]"
+                >
+                  Hapus Permanen Siswa?
+                </h3>
+                <p className="text-sm text-[#6C7890] mt-1 leading-relaxed">
+                  Menghapus{' '}
+                  <span className="font-bold text-[#14213D]">
+                    {deleteStudentTarget.name}
+                  </span>{' '}
+                  akan menghapus profil siswa, posisi papan peringkat, serta{' '}
+                  <span className="font-bold text-[#A81818]">
+                    seluruh hasil kuisnya (
+                    {
+                      results.filter((r) => r.studentId === deleteStudentTarget.id)
+                        .length
+                    }{' '}
+                    percobaan)
+                  </span>{' '}
+                  secara permanen dan tidak dapat dikembalikan.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteStudentTarget(null)}
+                className="px-4 py-2 rounded-[12px] border border-[#D4E2F4] text-sm font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmDeleteStudent}
+                className="px-5 py-2 rounded-[12px] bg-[#E52424] hover:bg-[#B91C1C] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
+              >
+                {busy ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+              </button>
+            </div>
           </motion.div>
         </motion.div>
       )}

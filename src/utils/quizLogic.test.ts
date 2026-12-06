@@ -385,5 +385,12 @@ test('generateTeacherInviteCode, normalizeTeacherInviteCode, dan isValidTeacherI
   assert.equal(isValidTeacherInviteCodeFormat('GURU-12'), false);
 });
 
+test('chunkArray membagi daftar menjadi batch aman dan menangani input kosong', async () => {
+  const { chunkArray } = await import('./quizLogic');
+  assert.deepEqual(chunkArray([], 400), []);
+  assert.deepEqual(chunkArray([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(chunkArray(['a', 'b'], 0), [['a'], ['b']]);
+});
+
 
 

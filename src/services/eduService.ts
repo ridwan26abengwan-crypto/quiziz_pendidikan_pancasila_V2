@@ -55,6 +55,7 @@ import type {
 import type { GeneratedQuestionDraft } from '../utils/textbookQuestionGenerator';
 import {
   buildStudentId,
+  chunkArray,
   computeUpdatedStudentSummary,
   generateDocId,
   generateStudentCode,
@@ -2254,19 +2255,51 @@ export async function upsertStudentByTeacher(input: {
   }
 }
 
-export async function deleteStudentByTeacher(studentId: string): Promise<void> {
+export async function deleteStudentByTeacher(
+  studentId: string
+): Promise<{ deletedResults: number; deletedReflections: number }> {
   try {
     const stRef = doc(db, 'students', studentId);
-    const stSnap = await getDoc(stRef);
-    const studentCode = stSnap.exists() ? String(stSnap.data().studentCode || '') : '';
+    const [stSnap, resultsSnap, reflectionsSnap, codesSnap] = await Promise.all([
+      getDoc(stRef),
+      getDocs(query(collection(db, 'results'), where('studentId', '==', studentId))),
+      getDocs(
+        query(collection(db, 'reflections'), where('studentId', '==', studentId))
+      ),
+      getDocs(
+        query(collection(db, 'student_codes'), where('studentId', '==', studentId))
+      ),
+    ]);
 
-    const batch = writeBatch(db);
-    batch.delete(stRef);
-    batch.delete(doc(db, 'leaderboard', studentId));
-    if (studentCode) {
-      batch.delete(doc(db, 'student_codes', studentCode));
+    const studentCode = stSnap.exists() ? String(stSnap.data().studentCode || '') : '';
+    const refMap = new Map<string, ReturnType<typeof doc>>();
+
+    const addRef = (refItem: ReturnType<typeof doc>) => {
+      refMap.set(refItem.path, refItem);
+    };
+
+    addRef(stRef);
+    addRef(doc(db, 'leaderboard', studentId));
+    addRef(doc(db, 'reading_progress', studentId));
+    if (studentCode && isValidStudentCodeFormat(studentCode)) {
+      addRef(doc(db, 'student_codes', studentCode));
     }
-    await batch.commit();
+    codesSnap.docs.forEach((d) => addRef(d.ref));
+    resultsSnap.docs.forEach((d) => addRef(d.ref));
+    reflectionsSnap.docs.forEach((d) => addRef(d.ref));
+
+    const refChunks = chunkArray(Array.from(refMap.values()), 400);
+    for (const refs of refChunks) {
+      const batch = writeBatch(db);
+      refs.forEach((refItem) => batch.delete(refItem));
+      await batch.commit();
+    }
+
+    clearLocalStudentRecords(studentId);
+    return {
+      deletedResults: resultsSnap.size,
+      deletedReflections: reflectionsSnap.size,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `students/${studentId}`);
   }

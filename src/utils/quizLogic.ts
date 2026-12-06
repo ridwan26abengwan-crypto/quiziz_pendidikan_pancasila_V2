@@ -452,3 +452,12 @@ export function getQuizRankBadge(percentage: number): QuizRankBadge {
   };
 }
 
+export function chunkArray<T>(items: T[], size: number): T[][] {
+  const safeSize = Math.max(1, Math.floor(size) || 1);
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += safeSize) {
+    chunks.push(items.slice(i, i + safeSize));
+  }
+  return chunks;
+}
+
