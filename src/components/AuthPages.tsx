@@ -6,6 +6,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Eye,
   EyeOff,
   Gamepad2,
@@ -33,7 +34,9 @@ import {
   type StudentSession,
 } from '../services/eduService';
 import type { TeacherRequest } from '../types/edu';
+import { FIREBASE_CONFIG_SUMMARY } from '../lib/firebase';
 import { IndonesiaFlagMark, PancasilaCrestIcon } from './BrandEmblem';
+import { LoginGuideBanner } from './LoginGuideBanner';
 
 interface StudentLoginProps {
   onSuccess: (session: StudentSession) => void;
@@ -107,8 +110,9 @@ export const StudentLoginPage: React.FC<StudentLoginProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-[#063B8F] via-[#0757C9] to-[#1D7CF2] relative overflow-x-hidden">
+      <LoginGuideBanner audience="student" />
       {/* Main Centered 2-Column Portal Layout */}
-      <div className="relative z-10 flex-1 flex items-center justify-center max-w-[1180px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-6">
+      <div className="relative z-10 flex-1 flex items-center justify-center max-w-[1180px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center w-full">
           {/* Desktop Framed Illustration Card (exact 9:10 aspect for left 60.5% artwork, zero clipping) */}
           <motion.div
@@ -475,6 +479,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [emailInUsePrompt, setEmailInUsePrompt] = useState(false);
+  const [providerDisabledPrompt, setProviderDisabledPrompt] = useState(false);
   const [myRequest, setMyRequest] = useState<TeacherRequest | null>(null);
 
   useEffect(() => {
@@ -485,7 +490,9 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
     return subscribeMyTeacherRequest(pendingUser.uid, setMyRequest);
   }, [pendingUser?.uid]);
 
-  const mapAuthError = (err: unknown): { message: string; emailInUse?: boolean } => {
+  const mapAuthError = (
+    err: unknown
+  ): { message: string; emailInUse?: boolean; providerDisabled?: boolean } => {
     const code = (err as { code?: string })?.code || '';
     const msg = err instanceof Error ? err.message : String(err);
     if (
@@ -503,8 +510,8 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
       code === 'auth/admin-restricted-operation'
     ) {
       return {
-        message:
-          'Pendaftaran Email & Password belum aktif di Firebase Console proyek ini (buka Authentication → Sign-in method → tambahkan/aktifkan Email/Password, dan pastikan pendaftaran akun baru diizinkan di Authentication → Settings → User actions). Sementara itu, Anda dapat langsung mendaftar lewat tombol "Daftar dengan Google (Guru)" di bawah.',
+        message: `Pendaftaran Email & Password belum aktif di Firebase Console proyek "${FIREBASE_CONFIG_SUMMARY.projectId}". Admin proyek harus mengaktifkan Email/Password di Sign-in method terlebih dahulu, atau gunakan tombol "Daftar dengan Google (Guru)" di bawah.`,
+        providerDisabled: true,
       };
     }
     if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
@@ -577,6 +584,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
     setError('');
     setInfoMsg('');
     setEmailInUsePrompt(false);
+    setProviderDisabledPrompt(false);
     setLoading(true);
     try {
       if (mode === 'register') {
@@ -614,6 +622,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
       const mapped = mapAuthError(err);
       setError(mapped.message);
       setEmailInUsePrompt(Boolean(mapped.emailInUse));
+      setProviderDisabledPrompt(Boolean(mapped.providerDisabled));
     } finally {
       setLoading(false);
     }
@@ -623,6 +632,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
     setError('');
     setInfoMsg('');
     setEmailInUsePrompt(false);
+    setProviderDisabledPrompt(false);
     setLoading(true);
     try {
       const res = await loginTeacherWithGoogle(
@@ -643,6 +653,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
       const mapped = mapAuthError(err);
       setError(mapped.message);
       setEmailInUsePrompt(false);
+      setProviderDisabledPrompt(false);
     } finally {
       setLoading(false);
     }
@@ -708,7 +719,8 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col justify-between bg-gradient-to-br from-[#063B8F] via-[#0757C9] to-[#1D7CF2] relative overflow-x-hidden">
-      <div className="relative z-10 flex-1 flex items-center justify-center max-w-[1180px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-6">
+      <LoginGuideBanner audience="teacher" />
+      <div className="relative z-10 flex-1 flex items-center justify-center max-w-[1180px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-4 lg:py-5">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center w-full">
           {/* Desktop Framed Illustration Card (exact 9:10 aspect for left 60.5% artwork) */}
           <motion.div
@@ -815,6 +827,17 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                     >
                       Beralih ke Login Guru →
                     </motion.button>
+                  )}
+                  {providerDisabledPrompt && (
+                    <a
+                      href={`https://console.firebase.google.com/project/${FIREBASE_CONFIG_SUMMARY.projectId}/authentication/providers`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#0757C9] text-white text-xs font-bold hover:bg-[#063B8F]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Aktifkan Email/Password di Firebase Console
+                    </a>
                   )}
                 </motion.div>
               )}
@@ -1099,6 +1122,7 @@ export const TeacherLoginPage: React.FC<TeacherLoginProps> = ({
                   setError('');
                   setInfoMsg('');
                   setEmailInUsePrompt(false);
+                  setProviderDisabledPrompt(false);
                 }}
                 className="font-bold hover:underline cursor-pointer"
               >

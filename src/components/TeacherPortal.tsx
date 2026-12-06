@@ -2437,6 +2437,27 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                   </div>
                 </div>
 
+                <div className="rounded-[14px] bg-[#EAF4FF] border border-[#0757C9]/20 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-[#063B8F] leading-relaxed">
+                    <span className="font-bold">Catatan Daftar Email &amp; Kata Sandi:</span>{' '}
+                    Pastikan metode <span className="font-bold">Email/Password</span>{' '}
+                    sudah diaktifkan di Firebase Console proyek{' '}
+                    <span className="font-mono font-bold">
+                      {FIREBASE_CONFIG_SUMMARY.projectId}
+                    </span>{' '}
+                    agar guru baru dapat mendaftar memakai email &amp; kata sandi.
+                  </div>
+                  <a
+                    href={`https://console.firebase.google.com/project/${FIREBASE_CONFIG_SUMMARY.projectId}/authentication/providers`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[10px] bg-[#0757C9] hover:bg-[#063B8F] text-white text-xs font-bold shrink-0 whitespace-nowrap"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Buka Sign-in Method
+                  </a>
+                </div>
+
                 {/* Permintaan Akses Guru Masuk */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
