@@ -123,7 +123,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
   } | null>(null);
 
   // Audio & Music controls
-  const [musicMood, setMusicMood] = useState<QuizMusicMood>('ceria');
+  const [musicMood, setMusicMood] = useState<QuizMusicMood>('semangat');
   const [musicMuted, setMusicMuted] = useState(false);
   const [sfxEnabled, setSfxEnabled] = useState(true);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
@@ -272,9 +272,11 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
     setElapsedSeconds(0);
     setLobbyPreviewPlaying(false);
 
-    // Start upbeat quiz music immediately inside the user click gesture!
+    // Start upbeat quiz intro & groove immediately inside the user click gesture!
+    quizAudio.unlock();
     quizAudio.setMuted(musicMuted);
     quizAudio.setSfxEnabled(sfxEnabled);
+    quizAudio.playQuizStartIntro();
     quizAudio.startMusic(musicMood);
     setIsMusicPlaying(!musicMuted);
 
@@ -317,6 +319,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
   const handleConfirmFinish = async () => {
     setSubmitting(true);
     setSubmitError('');
+    quizAudio.unlock();
     try {
       const scored = scoreQuizAttempt(
         quizQuestions,
@@ -326,7 +329,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
       await onSubmitAttempt(activeQuiz, scored);
       quizAudio.stopMusic();
       setIsMusicPlaying(false);
-      quizAudio.playVictoryFanfare(scored.percentage);
+      quizAudio.playHoreeCheer(scored.percentage);
 
       setFinishedResult({
         scored,
@@ -520,6 +523,23 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
                 <RotateCcw className="w-4 h-4" />
                 Main Kuis Lagi
               </motion.button>
+              <motion.button
+                type="button"
+                whileHover={prefersReducedMotion ? undefined : { y: -2 }}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                onClick={() => {
+                  quizAudio.unlock();
+                  quizAudio.setMuted(false);
+                  quizAudio.setSfxEnabled(true);
+                  setMusicMuted(false);
+                  setSfxEnabled(true);
+                  quizAudio.playHoreeCheer(scored.percentage);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-[16px] bg-[#FFF6DF] border border-[#F5B700]/50 text-[#92400E] font-bold text-sm hover:bg-[#FFEDB8] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Volume2 className="w-4 h-4 text-[#D97706]" />
+                Putar Suara Horeee!
+              </motion.button>
             </div>
           </div>
         </motion.div>
@@ -627,7 +647,8 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
         >
           <div className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#F5B700]">
             <Music className="w-4 h-4" />
-            Musik Kuis Dimulai · {musicMood === 'ceria' ? 'Ceria Nusantara' : 'Semangat Juara'}
+            Musik Kuis Dimulai ·{' '}
+            {QUIZ_MUSIC_TRACKS.find((t) => t.id === musicMood)?.label || 'Semangat Juara'}
           </div>
 
           <div className="space-y-2">
@@ -702,7 +723,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
             </div>
 
             {/* Interactive Music Selector Card inside Lobby */}
-            <div className="rounded-[18px] bg-white/12 border border-white/20 p-4 sm:p-5 space-y-3 lg:min-w-[330px]">
+            <div className="rounded-[18px] bg-white/12 border border-white/20 p-4 sm:p-5 space-y-3 lg:min-w-[390px]">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 font-display font-bold text-sm">
                   <Disc3
@@ -732,7 +753,7 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
                 </motion.button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {QUIZ_MUSIC_TRACKS.map((track) => {
                   const selected = musicMood === track.id;
                   return (
@@ -923,14 +944,16 @@ export const QuizRunner: React.FC<QuizRunnerProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                handleChangeMood(musicMood === 'ceria' ? 'semangat' : 'ceria')
-              }
+              onClick={() => {
+                const idx = QUIZ_MUSIC_TRACKS.findIndex((t) => t.id === musicMood);
+                const next = QUIZ_MUSIC_TRACKS[(idx + 1) % QUIZ_MUSIC_TRACKS.length];
+                if (next) handleChangeMood(next.id);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[12px] bg-white/12 hover:bg-white/22 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               title="Ganti irama musik kuis"
             >
               <Music className="w-3.5 h-3.5 text-[#F5B700]" />
-              {musicMood === 'ceria' ? 'Ceria' : 'Semangat'}
+              {QUIZ_MUSIC_TRACKS.find((t) => t.id === musicMood)?.label || 'Semangat Juara'}
             </button>
 
             <button
